@@ -1,0 +1,56 @@
+# ----------------------
+# Build output
+# ----------------------
+# Object files, executables, and intermediate files
+*.o
+*.d
+*.elf
+*.axf
+*.bin
+*.hex
+*.map
+*.lst
+*.srec
+
+# Build directories
+/build/
+/Debug/
+/Release/
+
+# ----------------------
+# IDE / Editor
+# ----------------------
+# STM32CubeIDE
+*.launch
+*.project
+*.cproject
+/.settings/
+
+# Keil MDK
+*.uvproj*
+*.uvopt*
+/Inc/.dep/
+
+# VSCode
+.vscode/
+
+# CLion / JetBrains
+.idea/
+
+# ----------------------
+# Temporary / system files
+# ----------------------
+*.swp
+*.swo
+*.tmp
+*.bak
+*.log
+.DS_Store
+Thumbs.db
+
+# ----------------------
+# Other
+# ----------------------
+# Generated linker scripts
+#*.ld
+
