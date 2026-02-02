@@ -1,5 +1,7 @@
 #include "stm32f1xx.h"
+#include "usart.h"
 #include <stdint.h>
+#include <stdio.h>
 
 uint32_t ticks;
 
@@ -9,6 +11,7 @@ void delay_ms(uint32_t milliseconds);
 void main(void)
 {
   clock_init(); // 72 MHz = 72,000,000 ticks per second
+  usart_init(USART3);
 
   // 1 kHz = 72,000,000 / 72000
   SysTick_Config(SystemCoreClock / 1000); // 两次 Systick 中断间隔的时钟嘀嗒数
@@ -28,7 +31,8 @@ void main(void)
   while(1)
   {
     GPIOC->ODR ^=  GPIO_ODR_ODR13_Msk;
-    delay_ms(1000);
+    printf("[%f]Hello, World!\r\n", (float)ticks/1000.0f);
+    delay_ms(500);
   }
 
 }

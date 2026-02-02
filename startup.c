@@ -172,8 +172,9 @@ uint32_t isr_vector[ISR_VECTOR_SIZE_WORDS] __attribute__((section(".isr_vector")
   (uint32_t)&bootram_handler               /* BootRAM */
 };
 
-extern uint32_t _etext, _sdata, _edata, _sbss, _ebss;
+extern uint32_t _etext, _sdata, _edata, _sbss, _ebss, _sidata;
 void main(void);
+void __libc_init_array();
 
 void default_handler(void)
 {
@@ -184,7 +185,7 @@ void reset_handler(void)
 {
   // Copy .data from FLASH to SRAM
   uint32_t data_size = (uint32_t)&_edata - (uint32_t)&_sdata;
-  uint8_t *flash_data = (uint8_t*) &_etext; // Data load address (in flash)
+  uint8_t *flash_data = (uint8_t*) &_sidata; // Data load address (in flash)
   uint8_t *sram_data = (uint8_t*) &_sdata; // Data virtual address (in sram)
   
   for (uint32_t i = 0; i < data_size; i++)
@@ -201,5 +202,6 @@ void reset_handler(void)
     bss[i] = 0;
   }
   
+  __libc_init_array();
   main();
 }
