@@ -1,121 +1,80 @@
-#include "stm32f1xx.h"
-#include "usart.h"
-#include <stdint.h>
-#include <stdio.h>
+#include "main.h"
 
-uint32_t ticks;
+UART_HandleTypeDef uart3;
 
 void clock_init(void);
-void delay_ms(uint32_t milliseconds);
 
 void main(void)
 {
-  clock_init(); // 72 MHz = 72,000,000 ticks per second
-  usart_init(USART3);
+  HAL_Init();
+  clock_init();
+  SystemCoreClockUpdate();
+  
+  // 初始化串口
+  uart3.Instance = USART3;
+  uart3.Init.BaudRate = 115200;
+  uart3.Init.WordLength = UART_WORDLENGTH_8B;
+  uart3.Init.StopBits = UART_STOPBITS_1;
+  uart3.Init.Parity = UART_PARITY_NONE;
+  uart3.Init.Mode = UART_MODE_TX_RX;
+  uart3.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  uart3.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&uart3) != HAL_OK)
+  {
+    while (1);
+  }
 
-  // 1 kHz = 72,000,000 / 72000
-  SysTick_Config(SystemCoreClock / 1000); // 两次 Systick 中断间隔的时钟嘀嗒数
-  __enable_irq();
-
-  // 外设时钟使能
-  RCC->APB2ENR |= (1 << RCC_APB2ENR_IOPCEN_Pos);
-
-  // do two dummy reads after enabling the peripheral clock, as per the errata
-  volatile uint32_t dummy;
-  dummy = RCC->APB2ENR;
-  dummy = RCC->APB2ENR;
-
-  GPIOC->CRH = (GPIOC->CRH & ~GPIO_CRH_MODE13_Msk) | GPIO_CRH_MODE13_1;
-  GPIOC->CRH = (GPIOC->CRH & ~GPIO_CRH_CNF13_Msk) | GPIO_CRH_CNF13_0;
+  // 初始化板载 LED 引脚
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+  GPIO_InitTypeDef gpio_init = {0};
+  gpio_init.Pin = GPIO_PIN_13;
+  gpio_init.Mode = GPIO_MODE_OUTPUT_OD;
+  gpio_init.Pull = GPIO_NOPULL;
+  gpio_init.Speed = GPIO_SPEED_LOW;
+  HAL_GPIO_Init(GPIOC, &gpio_init);
   
   while(1)
   {
-    GPIOC->ODR ^=  GPIO_ODR_ODR13_Msk;
-    printf("[%f]Hello, World!\r\n", (float)ticks/1000.0f);
-    delay_ms(500);
+    HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
+    printf("[%f]Hello, World!\r\n", (float)uwTick/1000.0f);
+    HAL_Delay(500);
   }
 
 }
 
-/**
- * @brief 配置时钟为最高频率 72MHz
- * @note 
- *         [HSE晶振初始化] → 等待 HSE 就绪
- *               │
- *         [Flash延迟配置] ← 依据目标HCLK
- *               │
- *         [PLL配置] → 关闭PLL → 配置倍频 → 开启PLL → 等待就绪
- *               │
- *         [AHB/APB分频器] → 确保 PCLK 不超过最大值
- *               │
- *         [SYSCLK切换] → 切换到PLL → 等待切换完成
- *               │
- *         [更新SystemCoreClock]
- *
- */
-void clock_init(void){
-  // Step 1：启用 HSE 晶振
-  // 确保 HSEBYP = 0 → 晶振模式
-  RCC->CR &= ~RCC_CR_HSEBYP;
-  // 开启 HSE
-  RCC->CR |= RCC_CR_HSEON;
-  // 等待 HSE 就绪
-  while(!(RCC->CR & RCC_CR_HSERDY));
-
-  // Step 2：配置 Flash 延迟（72 MHz 对应 2 WS）
-  // 参考手册，72 MHz HCLK，VDD=3.3V → FLASH_LATENCY_2
-  FLASH->ACR &= ~FLASH_ACR_LATENCY;        // 清零延迟位
-  FLASH->ACR |= FLASH_ACR_LATENCY_2;       // 设置2个等待状态
-
-  // Step 3：配置 PLL（倍频器 + 时钟源）
-  // 禁用 PLL
-  RCC->CR &= ~RCC_CR_PLLON;
-  while(RCC->CR & RCC_CR_PLLRDY);          // 等待 PLL 关闭
-  // 设置 PLL 来源和倍频
-  // PLLSRC = HSE, PLLXTPRE = HSE预分频, PLLMUL = x9
-  RCC->CFGR &= ~(RCC_CFGR_PLLSRC | RCC_CFGR_PLLXTPRE | RCC_CFGR_PLLMULL);
-  RCC->CFGR |= RCC_CFGR_PLLSRC;           // HSE 作为 PLL 输入
-  RCC->CFGR |= RCC_CFGR_PLLMULL9;         // PLL 倍频 9
-  // 开启 PLL
-  RCC->CR |= RCC_CR_PLLON;
-  while(!(RCC->CR & RCC_CR_PLLRDY));      // 等待 PLL 就绪
-
-  // Step 4：配置 AHB / APB 分频器
-  // HCLK = SYSCLK / 1
-  RCC->CFGR &= ~RCC_CFGR_HPRE;  
-  RCC->CFGR |= RCC_CFGR_HPRE_DIV1;
-  // PCLK1 = HCLK / 2 (APB1最大36MHz)
-  RCC->CFGR &= ~RCC_CFGR_PPRE1;
-  RCC->CFGR |= RCC_CFGR_PPRE1_DIV2;
-  // PCLK2 = HCLK / 1
-  RCC->CFGR &= ~RCC_CFGR_PPRE2;
-  RCC->CFGR |= RCC_CFGR_PPRE2_DIV1;
-
-  // Step 5：切换 SYSCLK 到 PLL
-  // 切换 SYSCLK 到 PLL
-  RCC->CFGR &= ~RCC_CFGR_SW;              // 清 SW 位
-  RCC->CFGR |= RCC_CFGR_SW_PLL;           // SYSCLK = PLL
-  // 等待切换完成
-  while((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL);
-
-  // Step 6：更新 SystemCoreClock（CMSIS）
-  SystemCoreClockUpdate();
-}
-
-void systick_handler()
+void clock_init(void)
 {
-  ticks++;
-}
+  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
 
-void delay_ms(uint32_t milliseconds)
-{
-  uint32_t start = ticks;
-  uint32_t end = start + milliseconds;
-
-  if (end < start) // handle overflow
+  /** Initializes the RCC Oscillators according to the specified parameters
+  * in the RCC_OscInitTypeDef structure.
+  */
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+  RCC_OscInitStruct.HSEState = RCC_HSE_ON;
+  RCC_OscInitStruct.HSEPredivValue = RCC_HSE_PREDIV_DIV1;
+  RCC_OscInitStruct.HSIState = RCC_HSI_ON;
+  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
+  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
+  RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL9;
+  
+  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
   {
-    while (ticks > start); // wait for ticks to wrap around to zero
+    while(1);
   }
 
-  while (ticks < end);
+  /** Initializes the CPU, AHB and APB buses clocks
+  */
+  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
+                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2;
+  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
+  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_2) != HAL_OK)
+  {
+    while(1);
+  }
+
 }

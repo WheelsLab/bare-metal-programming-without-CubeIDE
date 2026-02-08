@@ -1,14 +1,21 @@
 cmake_minimum_required(VERSION 3.15)
 
 project(stm32-without-cubeide
-        LANGUAGES C)
+        LANGUAGES C ASM)
 
-add_executable(blink
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+add_compile_definitions(USE_HAL_DRIVER)
+
+set(BLINK_SOURCES
     main.c
-    startup.c
-    syscalls.c
-    usart.c
-    vendor/CMSIS/Device/ST/STM32F1/Source/Templates/system_stm32f1xx.c)
+    core/syscalls.c
+    core/startup_stm32f103xb.s
+    core/system_stm32f1xx.c
+    core/stm32f1xx_hal_msp.c
+    core/stm32f1xx_it.c)
+
+add_executable(blink ${BLINK_SOURCES})
 
 set_target_properties(blink PROPERTIES OUTPUT_NAME "blink.elf")
 
@@ -16,12 +23,16 @@ target_compile_options(blink PRIVATE
     --specs=nano.specs)
 
 target_include_directories(blink PRIVATE
-    vendor/CMSIS/Device/ST/STM32F1/Include
-	vendor/CMSIS/CMSIS/Core/Include)
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/core
+)
 
 target_link_options(blink PRIVATE
-    -T ${CMAKE_SOURCE_DIR}/linker_script.ld 
+    -T ${CMAKE_SOURCE_DIR}/core/STM32F103XX_FLASH.ld
     -u _printf_float)
+
+include(cmake/stm32cubef1.cmake)
+target_link_libraries(blink stm32cubef1)   
 
 set(PROGRAMMER openocd)
 set(PROGRAMMER_FLAGS -f interface/stlink.cfg -f target/stm32f1x.cfg)
